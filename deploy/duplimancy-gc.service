@@ -1,10 +1,11 @@
 # /etc/systemd/system/duplimancy-gc.service
 [Unit]
 Description=Duplimancy project garbage collection
+Requires=docker.service
+After=docker.service
 
 [Service]
 Type=oneshot
-User=duplimancy
-WorkingDirectory=/srv/duplimancy/api
-EnvironmentFile=/srv/duplimancy/.env
-ExecStart=/usr/bin/node dist/gc.js
+User=deploy
+WorkingDirectory=/srv/duplimancy
+ExecStart=/usr/bin/docker compose exec -T app node dist/gc.js

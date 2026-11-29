@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import fastifyStatic from '@fastify/static';
 import {
   emptyProject, MAX_CARDS, MAX_UPLOAD_BYTES,
   type CreateProjectResponse, type GetProjectResponse, type PresignUploadRequest,
@@ -119,6 +120,15 @@ export function buildApp() {
     const res: PresignUploadResponse = { key, ...signed };
     return res;
   });
+
+  if (config.staticDir) {
+    app.register(fastifyStatic, { root: config.staticDir, wildcard: false, maxAge: '1h' });
+    // Project URLs like /gilded-wyrm-hollow-42 are client routes: serve the SPA shell.
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method !== 'GET' || req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not_found' });
+      return reply.header('cache-control', 'no-cache').sendFile('index.html');
+    });
+  }
 
   return app;
 }

@@ -9,7 +9,7 @@ apps/web         React + Vite editor (root page)
 apps/api         Fastify + TypeScript API, bundled by esbuild into dist/
 packages/shared  Card schema (Scryfall-shaped), project doc, API DTOs, decklist parser
 packages/anhelo  Anhelo art generator, ported verbatim from the test bench
-deploy/          systemd units, Caddyfile, Spaces CORS rules
+deploy/          Caddyfile, GC timer, Spaces CORS rules, droplet setup (SETUP.md)
 ```
 
 pnpm workspaces. Shared packages are TypeScript source; Vite and esbuild compile them into each app, so there is no separate package build step.
@@ -45,9 +45,17 @@ The intended replacement compiles each card's Typst kit with typst.ts (WASM) in 
 
 ## Deploy
 
-CI (`.github/workflows/ci.yml`) typechecks, tests and builds, then uploads `apps/api/dist`, `apps/api/migrations` and `apps/web/dist` as an artifact. The droplet never builds.
+Docker on the droplet; the droplet never builds.
 
-On the droplet: copy the artifact to `/srv/duplimancy/{api,web}`, put the env file at `/srv/duplimancy/.env` (see `.env.example`), install the units from `deploy/`, run `node dist/migrate.js`, then `systemctl enable --now duplimancy-api duplimancy-gc.timer`. Caddy serves the web build and proxies `/api`. The API bundle includes its dependencies, so there's no `npm install` on the droplet.
+- `CI` typechecks, tests and builds on every push. When it passes on `main`, `Deploy` (`.github/workflows/deploy.yml`) builds the `Dockerfile`, pushes `ghcr.io/bradgravett/duplimancy:latest` and `:sha-<commit>` to GHCR, copies `docker-compose.yml` to `/srv/duplimancy`, and runs `docker compose pull && up -d` over SSH, then waits for `/api/health`. It can also be run by hand from the Actions tab.
+- One image holds the API bundle, migrations and the web build. With `STATIC_DIR` set, Fastify serves the web app and falls back to `index.html` for project URLs. Migrations run on every container start (each applies once).
+- Compose runs `app` (published on `127.0.0.1:3000` only) and `db` (Postgres 17, not published, data in the `pgdata` volume), both memory-capped for the 512 MB droplet. Docker-published ports bypass ufw, so nothing binds `0.0.0.0`; use a DigitalOcean cloud firewall allowing 22/80/443.
+- Caddy on the host terminates TLS and proxies everything to `127.0.0.1:3000` (`deploy/Caddyfile`).
+- Secrets live in `/srv/duplimancy/.env` on the droplet (template: `.env.example`).
+- GC: `deploy/duplimancy-gc.{service,timer}` runs `docker compose exec -T app node dist/gc.js` daily.
+- Rollback: set `IMAGE_TAG=sha-<commit>` in `.env`, then `docker compose up -d`.
+
+One-time droplet setup: `deploy/SETUP.md`.
 
 ## Local dev
 

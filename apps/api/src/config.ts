@@ -9,6 +9,8 @@ export const config = {
   host: process.env.HOST ?? '127.0.0.1',
   databaseUrl: req('DATABASE_URL', 'postgres://duplimancy:duplimancy@localhost:5432/duplimancy'),
   webOrigin: process.env.WEB_ORIGIN ?? 'http://localhost:5173',
+  // Set in the Docker image: the API then also serves the built web app (SPA fallback to index.html).
+  staticDir: process.env.STATIC_DIR || null,
   gcInactiveDays: Number(process.env.GC_INACTIVE_DAYS ?? 270),
   spaces: process.env.SPACES_BUCKET
     ? {
