@@ -1,0 +1,50 @@
+# Lives at /srv/duplimancy/docker-compose.yml on the droplet (the deploy workflow copies it there).
+# Secrets come from /srv/duplimancy/.env, never from the repo. See .env.example.
+name: duplimancy
+
+services:
+  app:
+    image: ghcr.io/bradgravett/duplimancy:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://duplimancy:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/duplimancy
+    # Loopback only: Caddy on the host proxies to it. Docker-published ports skip ufw,
+    # so never publish on 0.0.0.0.
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: duplimancy
+      POSTGRES_DB: duplimancy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # Sized for a 512 MB droplet. No ports: only reachable from the app on the compose network.
+    command: >
+      postgres
+      -c shared_buffers=48MB
+      -c work_mem=2MB
+      -c maintenance_work_mem=32MB
+      -c effective_cache_size=128MB
+      -c max_connections=20
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U duplimancy -d duplimancy"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 160m
+    logging: *logging
+
+volumes:
+  pgdata:
